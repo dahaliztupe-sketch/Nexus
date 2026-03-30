@@ -117,3 +117,38 @@ export interface ScheduleRegisterEntry {
   timestamp: string; // ISO string
   saleId: string;
 }
+
+export interface RegistrationRequest {
+  id: string;
+  pharmacyName: string;
+  pharmacyType: 'single' | 'chain'; // فردية أو سلسلة
+  taxNumber: string; // الرقم الضريبي
+  commercialRecord: string; // السجل التجاري
+  licenseNumber: string; // رقم ترخيص مزاولة المهنة
+  pharmacistName: string;
+  pharmacistLicense: string; // رقم عضوية نقابة الصيادلة
+  address: string;
+  city: string;
+  phone: string;
+  email: string; // البريد الإلكتروني للمدير
+  documents: {
+    commercialRecordUrl: string; // رابط في Firebase Storage
+    taxCardUrl: string;
+    pharmacistLicenseUrl: string;
+    leaseContractUrl?: string; // عقد إيجار (اختياري)
+  };
+  status: 'pending' | 'under_review' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  submittedAt: any; // Timestamp
+  reviewedBy?: string; // UID للمشرف الذي راجع
+  reviewedAt?: any; // Timestamp
+  createdAt: any; // Timestamp
+}
+
+// المستندات المطلوبة للصيدلية
+export interface PharmacyDocuments {
+  commercialRecord: File | string; // السجل التجاري
+  taxCard: File | string; // البطاقة الضريبية
+  pharmacistLicense: File | string; // ترخيص الصيدلي
+  leaseContract?: File | string; // عقد الإيجار (اختياري)
+}

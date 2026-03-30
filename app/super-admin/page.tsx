@@ -1,244 +1,217 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { db, auth } from '@/lib/firebase';
-import { collection, getDocs, addDoc, doc, setDoc, query, orderBy, limit } from 'firebase/firestore';
-import { useUserStore } from '@/store/userStore';
-import { useRouter } from 'next/navigation';
-import { Plus, Users, Building2, Activity, ShieldCheck, Settings } from 'lucide-react';
-import toast from 'react-hot-toast';
-
-interface Tenant {
-  id: string;
-  name: string;
-  adminEmail: string;
-  createdAt: string;
-  status: 'active' | 'suspended';
-}
+import { 
+  Users, 
+  Building2, 
+  Clock, 
+  CheckCircle2, 
+  XCircle, 
+  TrendingUp, 
+  ChevronRight,
+  ShieldCheck,
+  ArrowUpRight,
+  ArrowDownRight
+} from 'lucide-react';
+import Link from 'next/link';
+import { getRegistrationRequests } from '@/services/registrationService';
+import { RegistrationRequest } from '@/types';
+import { motion } from 'motion/react';
 
 export default function SuperAdminDashboard() {
-  const { user } = useUserStore();
-  const router = useRouter();
-  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [stats, setStats] = useState({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+  });
+  const [recentRequests, setRecentRequests] = useState<RegistrationRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newTenant, setNewTenant] = useState({ id: '', name: '', adminEmail: '' });
 
   useEffect(() => {
-    // Check if user is super admin
-    if (user && user.email !== 'abdalrahman32008@gmail.com') {
-      toast.error('غير مصرح لك بالدخول');
-      router.push('/');
-      return;
-    }
+    fetchData();
+  }, []);
 
-    const fetchTenants = async () => {
-      try {
-        const snapshot = await getDocs(collection(db, 'tenants_metadata'));
-        const tenantsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Tenant));
-        setTenants(tenantsList);
-      } catch (error) {
-        console.error('Error fetching tenants:', error);
-        toast.error('فشل تحميل قائمة الصيدليات');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (user) fetchTenants();
-  }, [user, router]);
-
-  const handleCreateTenant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTenant.id || !newTenant.name || !newTenant.adminEmail) {
-      toast.error('يرجى ملء جميع الحقول');
-      return;
-    }
-
+  const fetchData = async () => {
+    setLoading(true);
     try {
-      // 1. Create tenant metadata
-      const tenantRef = doc(db, 'tenants_metadata', newTenant.id);
-      await setDoc(tenantRef, {
-        name: newTenant.name,
-        adminEmail: newTenant.adminEmail,
-        createdAt: new Date().toISOString(),
-        status: 'active'
+      const allRequests = await getRegistrationRequests();
+      setStats({
+        total: allRequests.length,
+        pending: allRequests.filter(r => r.status === 'pending').length,
+        approved: allRequests.filter(r => r.status === 'approved').length,
+        rejected: allRequests.filter(r => r.status === 'rejected').length,
       });
-
-      // 2. Initialize tenant settings
-      const settingsRef = doc(db, 'tenants', newTenant.id, 'eta_settings', 'config');
-      await setDoc(settingsRef, {
-        pharmacyName: newTenant.name,
-        apiUrl: 'https://api.preprod.invoicing.eta.gov.eg',
-        clientId: '',
-        clientSecret: ''
-      });
-
-      toast.success('تم إنشاء الصيدلية بنجاح');
-      setTenants([...tenants, { ...newTenant, createdAt: new Date().toISOString(), status: 'active' }]);
-      setShowAddModal(false);
-      setNewTenant({ id: '', name: '', adminEmail: '' });
+      setRecentRequests(allRequests.slice(0, 5));
     } catch (error) {
-      console.error('Error creating tenant:', error);
-      toast.error('فشل إنشاء الصيدلية');
+      console.error(error);
+    } finally {
+      setLoading(false);
     }
   };
 
-  if (loading) return <div className="p-8 text-center">جاري التحميل...</div>;
-
   return (
-    <div className="p-8 max-w-7xl mx-auto">
-      <div className="flex justify-between items-center mb-8">
+    <div className="p-6 md:p-8" dir="rtl">
+      <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-primary flex items-center gap-3">
-            <ShieldCheck className="text-primary" size={32} />
-            لوحة تحكم Super Admin
+          <h1 className="text-2xl font-bold text-gray-900 font-headline flex items-center gap-2">
+            <ShieldCheck className="text-primary" size={28} />
+            لوحة تحكم المشرف العام
           </h1>
-          <p className="text-gray-500 mt-1">إدارة الصيدليات المشتركة في النظام</p>
-        </div>
-        <button 
-          onClick={() => setShowAddModal(true)}
-          className="bg-primary text-white px-6 py-3 rounded-xl flex items-center gap-2 hover:bg-primary/90 transition-all shadow-lg shadow-primary/20"
-        >
-          <Plus size={20} />
-          إضافة صيدلية جديدة
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
-              <Building2 size={24} />
-            </div>
-            <div>
-              <p className="text-sm text-gray-500">إجمالي الصيدليات</p>
-              <p className="text-2xl font-bold">{tenants.length}</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-success/10 rounded-xl flex items-center justify-center text-success">
-              <Activity size={24} />
-            </div>
-            <div>
-              <p className="text-sm text-gray-500">نشطة حالياً</p>
-              <p className="text-2xl font-bold">{tenants.filter(t => t.status === 'active').length}</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-warning/10 rounded-xl flex items-center justify-center text-warning">
-              <Users size={24} />
-            </div>
-            <div>
-              <p className="text-sm text-gray-500">إجمالي المستخدمين</p>
-              <p className="text-2xl font-bold">-</p>
-            </div>
-          </div>
+          <p className="text-gray-500">إدارة النظام، الصيدليات، والطلبات الجديدة</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <table className="w-full text-right">
-          <thead className="bg-gray-50 border-bottom border-gray-100">
-            <tr>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">معرف الصيدلية (Tenant ID)</th>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">اسم الصيدلية</th>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">البريد الإلكتروني للمدير</th>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">تاريخ الانضمام</th>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">الحالة</th>
-              <th className="px-6 py-4 text-sm font-bold text-gray-700">إجراءات</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {tenants.map((tenant) => (
-              <tr key={tenant.id} className="hover:bg-gray-50 transition-colors">
-                <td className="px-6 py-4 font-mono text-sm">{tenant.id}</td>
-                <td className="px-6 py-4 font-bold">{tenant.name}</td>
-                <td className="px-6 py-4">{tenant.adminEmail}</td>
-                <td className="px-6 py-4 text-sm text-gray-500">{new Date(tenant.createdAt).toLocaleDateString('ar-EG')}</td>
-                <td className="px-6 py-4">
-                  <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                    tenant.status === 'active' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'
-                  }`}>
-                    {tenant.status === 'active' ? 'نشط' : 'موقف'}
-                  </span>
-                </td>
-                <td className="px-6 py-4">
-                  <div className="flex gap-2">
-                    <button className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors">
-                      <Settings size={18} />
-                    </button>
-                    <button className="p-2 hover:bg-gray-100 rounded-lg text-primary transition-colors">
-                      <Activity size={18} />
-                    </button>
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+        <StatCard 
+          title="إجمالي الطلبات" 
+          value={stats.total} 
+          icon={<Users size={24} />} 
+          color="bg-blue-50 text-blue-600" 
+          trend="+12%" 
+          trendUp={true}
+        />
+        <StatCard 
+          title="طلبات معلقة" 
+          value={stats.pending} 
+          icon={<Clock size={24} />} 
+          color="bg-amber-50 text-amber-600" 
+          trend="8 طلبات" 
+          trendUp={true}
+        />
+        <StatCard 
+          title="صيدليات نشطة" 
+          value={stats.approved} 
+          icon={<Building2 size={24} />} 
+          color="bg-green-50 text-green-600" 
+          trend="+5" 
+          trendUp={true}
+        />
+        <StatCard 
+          title="طلبات مرفوضة" 
+          value={stats.rejected} 
+          icon={<XCircle size={24} />} 
+          color="bg-red-50 text-red-600" 
+          trend="-2" 
+          trendUp={false}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Recent Requests */}
+        <div className="lg:col-span-2 bg-white rounded-3xl shadow-sm border border-gray-100 p-8">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xl font-bold text-gray-900">أحدث طلبات التسجيل</h2>
+            <Link href="/admin/registrations" className="text-primary font-bold text-sm flex items-center gap-1 hover:underline">
+              عرض الكل
+              <ChevronRight size={16} />
+            </Link>
+          </div>
+
+          <div className="space-y-4">
+            {recentRequests.map((req) => (
+              <Link 
+                key={req.id} 
+                href={`/admin/registrations/${req.id}`}
+                className="flex items-center justify-between p-4 rounded-2xl bg-gray-50 border border-gray-100 hover:border-primary/30 hover:bg-primary/5 transition-all group"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-gray-400 group-hover:text-primary shadow-sm">
+                    <Building2 size={24} />
                   </div>
-                </td>
-              </tr>
+                  <div>
+                    <p className="font-bold text-gray-900">{req.pharmacyName}</p>
+                    <p className="text-xs text-gray-500">{req.pharmacistName} • {req.city}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                    req.status === 'pending' ? 'bg-amber-100 text-amber-700' :
+                    req.status === 'approved' ? 'bg-green-100 text-green-700' :
+                    'bg-red-100 text-red-700'
+                  }`}>
+                    {req.status === 'pending' ? 'معلق' : req.status === 'approved' ? 'مقبول' : 'مرفوض'}
+                  </span>
+                  <ChevronRight size={20} className="text-gray-300 group-hover:text-primary" />
+                </div>
+              </Link>
             ))}
-          </tbody>
-        </table>
-      </div>
-
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
-            <h2 className="text-2xl font-bold mb-6">إضافة صيدلية جديدة</h2>
-            <form onSubmit={handleCreateTenant} className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold mb-1">معرف الصيدلية (Tenant ID)</label>
-                <input 
-                  type="text" 
-                  className="w-full border p-3 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none"
-                  value={newTenant.id}
-                  onChange={(e) => setNewTenant({ ...newTenant, id: e.target.value })}
-                  placeholder="مثال: demo_pharmacy"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold mb-1">اسم الصيدلية</label>
-                <input 
-                  type="text" 
-                  className="w-full border p-3 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none"
-                  value={newTenant.name}
-                  onChange={(e) => setNewTenant({ ...newTenant, name: e.target.value })}
-                  placeholder="مثال: صيدلية الأمل"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold mb-1">البريد الإلكتروني للمدير</label>
-                <input 
-                  type="email" 
-                  className="w-full border p-3 rounded-xl focus:ring-2 focus:ring-primary/20 outline-none"
-                  value={newTenant.adminEmail}
-                  onChange={(e) => setNewTenant({ ...newTenant, adminEmail: e.target.value })}
-                  placeholder="admin@pharmacy.com"
-                  dir="ltr"
-                />
-              </div>
-              <div className="flex gap-3 mt-8">
-                <button 
-                  type="submit"
-                  className="flex-1 bg-primary text-white py-3 rounded-xl font-bold hover:bg-primary/90 transition-all"
-                >
-                  إنشاء
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-bold hover:bg-gray-200 transition-all"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </form>
+            {recentRequests.length === 0 && !loading && (
+              <div className="text-center py-12 text-gray-400">لا توجد طلبات حديثة</div>
+            )}
           </div>
         </div>
-      )}
+
+        {/* Quick Actions */}
+        <div className="space-y-6">
+          <div className="bg-primary rounded-3xl p-8 text-white shadow-xl shadow-primary/20">
+            <h3 className="text-xl font-bold mb-4">إدارة النظام</h3>
+            <p className="text-primary-foreground/80 text-sm mb-6 leading-relaxed">
+              يمكنك من هنا مراجعة التراخيص، إدارة المستأجرين، ومراقبة أداء النظام بشكل عام.
+            </p>
+            <Link 
+              href="/admin/registrations" 
+              className="block w-full py-3 bg-white text-primary rounded-xl font-bold text-center hover:bg-gray-50 transition-colors"
+            >
+              مراجعة الطلبات المعلقة
+            </Link>
+          </div>
+
+          <div className="bg-white rounded-3xl p-8 border border-gray-100 shadow-sm">
+            <h3 className="font-bold text-gray-900 mb-4">تنبيهات النظام</h3>
+            <div className="space-y-4">
+              <AlertItem 
+                title="تراخيص تنتهي قريباً" 
+                count={3} 
+                color="text-amber-600" 
+                bg="bg-amber-50" 
+              />
+              <AlertItem 
+                title="فشل في الإرسال الضريبي" 
+                count={12} 
+                color="text-red-600" 
+                bg="bg-red-50" 
+              />
+              <AlertItem 
+                title="طلبات دعم فني" 
+                count={5} 
+                color="text-blue-600" 
+                bg="bg-blue-50" 
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ title, value, icon, color, trend, trendUp }: any) {
+  return (
+    <div className="bg-white rounded-3xl p-6 border border-gray-100 shadow-sm">
+      <div className="flex items-center justify-between mb-4">
+        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${color}`}>
+          {icon}
+        </div>
+        <div className={`flex items-center gap-1 text-xs font-bold ${trendUp ? 'text-green-600' : 'text-red-600'}`}>
+          {trend}
+          {trendUp ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+        </div>
+      </div>
+      <p className="text-gray-500 text-sm font-bold mb-1">{title}</p>
+      <p className="text-3xl font-bold text-gray-900">{value}</p>
+    </div>
+  );
+}
+
+function AlertItem({ title, count, color, bg }: any) {
+  return (
+    <div className={`flex items-center justify-between p-3 rounded-2xl ${bg}`}>
+      <span className={`text-sm font-bold ${color}`}>{title}</span>
+      <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold bg-white ${color}`}>
+        {count}
+      </span>
     </div>
   );
 }

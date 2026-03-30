@@ -144,3 +144,6 @@ export const updateUserRole = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('internal', error.message || 'Error updating user role.');
   }
 });
+
+// 5. Registration Functions
+export * from './registrations';

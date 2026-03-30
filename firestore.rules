@@ -105,6 +105,12 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    // مجموعة طلبات التسجيل – فقط المشرفون يمكنهم القراءة/الكتابة
+    match /registration_requests/{request} {
+      allow read, write: if isSuperAdmin() || (isAuthenticated() && request.auth.token.superAdmin == true);
+      allow create: if true; // للسماح بإنشاء طلب جديد من غير مسجل الدخول (أو مسجل دخول)
+    }
+
     match /tenants/{tenantId} {
       allow read: if isTenantUser(tenantId);
       
