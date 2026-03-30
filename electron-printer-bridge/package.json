@@ -1,0 +1,15 @@
+{
+  "name": "electron-printer-bridge",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^34.0.0"
+  },
+  "dependencies": {
+    "node-thermal-printer": "^4.5.1",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "Nexus Egypt - Pharmacy Management System",
+  "description": "A comprehensive pharmacy management system tailored for the Egyptian market, featuring EDA compliance, ETA e-invoicing, B2B marketplace, and AI-driven business insights.",
+  "requestFramePermissions": ["camera"]
+}

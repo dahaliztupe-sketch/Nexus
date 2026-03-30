@@ -1,0 +1,199 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isSuperAdmin() {
+      return isAuthenticated() && 
+             request.auth.token.email == "abdalrahman32008@gmail.com" && 
+             request.auth.token.email_verified;
+    }
+
+    function isTenantUser(tenantId) {
+      return isAuthenticated() && request.auth.token.tenantId == tenantId;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isTenantUser(tenantId) && request.auth.token.role == 'admin';
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidProduct(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 200 &&
+             data.category is string && data.category.size() < 100 &&
+             data.tenantId is string && data.tenantId.size() < 50;
+    }
+
+    function isValidBatch(data) {
+      return data.productId is string && data.productId.size() < 50 &&
+             data.quantity is number && data.quantity >= 0 &&
+             data.expiryDate is timestamp &&
+             data.tenantId is string && data.tenantId.size() < 50;
+    }
+
+    function isValidSale(data) {
+      return data.items is list && data.items.size() > 0 && data.items.size() < 100 &&
+             data.total is number && data.total >= 0 &&
+             data.userId is string && data.userId.size() < 50 &&
+             data.tenantId is string && data.tenantId.size() < 50 &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             (data.email == null || (data.email is string && data.email.size() < 100 && isValidEmail(data.email))) &&
+             data.tenantId is string && data.tenantId.size() < 50;
+    }
+
+    function isValidUser(data) {
+      return data.email is string && data.email.size() < 100 && isValidEmail(data.email) &&
+             data.role in ['admin', 'user'] &&
+             data.tenantId is string && data.tenantId.size() < 50;
+    }
+
+    function isValidDailyStat(data) {
+      return data.date is string && data.date.size() < 20 &&
+             data.totalSales is number &&
+             data.totalProfit is number &&
+             data.invoiceCount is number &&
+             data.tenantId is string && data.tenantId.size() < 50;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    // Super Admin can access everything
+    match /{document=**} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /tenants/{tenantId} {
+      allow read: if isTenantUser(tenantId);
+      
+      match /products/{productId} {
+        allow read: if isTenantUser(tenantId);
+        allow create: if isTenantAdmin(tenantId) && 
+                         isValidProduct(request.resource.data) &&
+                         request.resource.data.tenantId == tenantId;
+        allow update: if isTenantAdmin(tenantId) && 
+                         isValidProduct(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['tenantId']);
+        allow delete: if isTenantAdmin(tenantId);
+      }
+
+      match /batches/{batchId} {
+        allow read: if isTenantUser(tenantId);
+        allow create: if isTenantUser(tenantId) && 
+                         isValidBatch(request.resource.data) &&
+                         request.resource.data.tenantId == tenantId;
+        allow update: if isTenantUser(tenantId) && 
+                         isValidBatch(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['tenantId', 'productId']);
+        allow delete: if isTenantAdmin(tenantId);
+      }
+
+      // Dynamic collection for sales
+      match /{saleCollection}/{saleId} {
+        allow read: if isTenantUser(tenantId) && saleCollection.matches("^sales_\\d{4}_\\d{2}$");
+        allow create: if isTenantUser(tenantId) && 
+                         saleCollection.matches("^sales_\\d{4}_\\d{2}$") &&
+                         isValidSale(request.resource.data) &&
+                         request.resource.data.tenantId == tenantId && 
+                         request.resource.data.userId == request.auth.uid;
+        allow update: if isTenantAdmin(tenantId) && 
+                         saleCollection.matches("^sales_\\d{4}_\\d{2}$") &&
+                         isValidSale(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['tenantId', 'userId', 'items', 'total', 'timestamp']);
+      }
+
+      match /customers/{customerId} {
+        allow read: if isTenantUser(tenantId);
+        allow create: if isTenantUser(tenantId) && 
+                         isValidCustomer(request.resource.data) &&
+                         request.resource.data.tenantId == tenantId;
+        allow update: if isTenantUser(tenantId) && 
+                         isValidCustomer(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['tenantId']);
+      }
+
+      match /settings/{settingId} {
+        allow read: if isTenantAdmin(tenantId);
+        allow write: if isTenantAdmin(tenantId);
+      }
+
+      match /archived_sales/{saleId} {
+        allow read: if isTenantAdmin(tenantId);
+        allow create: if isTenantAdmin(tenantId) && isValidSale(request.resource.data);
+        allow delete: if isSuperAdmin();
+      }
+
+      match /users/{userId} {
+        allow read: if isOwner(userId) || isTenantAdmin(tenantId);
+        allow create: if isTenantAdmin(tenantId) && 
+                         isValidUser(request.resource.data) &&
+                         request.resource.data.tenantId == tenantId &&
+                         request.resource.data.role != 'admin'; // Cannot create admins via client
+        allow update: if isValidUser(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['tenantId', 'uid']) &&
+                         (isTenantAdmin(tenantId) || (isOwner(userId) && request.resource.data.role == resource.data.role));
+      }
+      
+      match /audit_logs/{logId} {
+        allow read: if isTenantAdmin(tenantId);
+        allow create: if isTenantUser(tenantId);
+      }
+
+      match /daily_stats/{statId} {
+        allow read: if isTenantAdmin(tenantId);
+        allow write: if isTenantAdmin(tenantId) && isValidDailyStat(request.resource.data);
+      }
+
+      match /staff_daily_stats/{statId} {
+        allow read: if isTenantAdmin(tenantId);
+        allow write: if isTenantAdmin(tenantId);
+      }
+    }
+
+    match /ai_cache/{cacheId} {
+      allow read, write: if isAuthenticated();
+    }
+  }
+}
